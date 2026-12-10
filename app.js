@@ -1,0 +1,779 @@
+const KEYS = {
+  roster: "must_ict_fb_roster_v1",
+  students: "must_ict_fb_students_v1",
+  admin: "must_ict_fb_admin_v1",
+  staff: "must_ict_fb_staff_v1",
+  feedbacks: "must_ict_fb_items_v1",
+  session: "must_ict_fb_session_v1"
+};
+
+const LEVELS = {
+  B: "Бакалавр",
+  M: "Магистр",
+  D: "Доктор",
+  K: "Коллеж",
+  C: "Мэргэжлийн сургалт"
+};
+
+const STATUS_META = {
+  new: { label: "Шинэ", cls: "st-new", step: 1 },
+  review: { label: "Хянасан", cls: "st-review", step: 2 },
+  routed: { label: "Шилжүүлсэн", cls: "st-routed", step: 3 },
+  resolved: { label: "Шийдвэрлэсэн", cls: "st-resolved", step: 4 }
+};
+
+const DEFAULT_ROSTER = [
+  { code: "B252270182", name: "Оюутан B252270182", school: "МХТС" },
+  { code: "B220910001", name: "Б. Тэмүүлэн", school: "МХТС" },
+  { code: "B230920045", name: "Д. Анужин", school: "МХТС" },
+  { code: "B210930112", name: "Г. Бат-Эрдэнэ", school: "МХТС" },
+  { code: "B240910088", name: "Э. Номин", school: "МХТС" },
+  { code: "B230940017", name: "С. Мөнх-Оргил", school: "МХТС" }
+];
+
+const DEFAULT_FEEDBACKS = [
+  {
+    id: "FB-101",
+    studentCode: "B220910001",
+    studentName: "Б. Тэмүүлэн",
+    category: "Лаборатори, компьютер, Wi-Fi",
+    title: "МХТС-ийн 304 тоот лабораторийн Wi-Fi тасалдах",
+    body: "Хичээлийн үеэр дотоод сүлжээ түр тасалдаж байна.",
+    urgent: true,
+    anonymous: false,
+    fileName: "",
+    filePreview: "",
+    status: "routed",
+    adminNote: "Сүлжээний багт яаралтай шалгуулахаар шилжүүллээ.",
+    assignedCode: "NET-01",
+    assignedLabel: "Сүлжээний алба (NET-01)",
+    officialReply: "",
+    history: ["10:15 — Оюутан илгээв", "10:40 — Админ хянаж NET-01 руу шилжүүлэв"]
+  },
+  {
+    id: "FB-102",
+    studentCode: "B230920045",
+    studentName: "Д. Анужин",
+    category: "Сургалт, хичээлийн хуваарь",
+    title: "Лабораторийн цагийн давхцал",
+    body: "Долоо хоногийн Лхагва гарагийн дадлагын цаг давхцаж байна.",
+    urgent: false,
+    anonymous: true,
+    fileName: "",
+    filePreview: "",
+    status: "resolved",
+    adminNote: "Сургалтын албанд шилжүүлсэн.",
+    assignedCode: "TCH-101",
+    assignedLabel: "Сургалтын алба (TCH-101)",
+    officialReply: "Дадлагын дэд бүлгийн хуваарийг шинэчилж, оюутны системд тусгалаа.",
+    history: ["09:00 — Оюутан илгээв", "09:30 — TCH-101 руу шилжүүлэв", "11:20 — Шийдвэрлэгдсэн"]
+  }
+];
+
+function loadJSON(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveJSON(key, value) {
+  localStorage.setItem(key, JSON.stringify(value));
+}
+
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function normalizeCode(raw) {
+  return String(raw || "").trim().toUpperCase().replace(/\s+/g, "-");
+}
+
+function nowTime() {
+  return new Date().toTimeString().slice(0, 5);
+}
+
+function showToast(msg) {
+  const wrap = document.getElementById("toast-wrap");
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.textContent = msg;
+  wrap.appendChild(el);
+  setTimeout(() => el.remove(), 3400);
+}
+
+function parseStudentCode(rawCode) {
+  const code = String(rawCode || "").trim().toUpperCase();
+  const match = /^([BMDKC])(\d{2})(\d{3})(\d{4})$/.exec(code);
+  if (!match) {
+    return {
+      ok: false,
+      code,
+      error: "Кодын формат буруу байна. 1 үсэг (B, M, D, K, C) + 9 тоо байх ёстой (ж-нь: B252270182)."
+    };
+  }
+  const [, level, yrTwo, program, serial] = match;
+  const year = 2000 + Number(yrTwo);
+  const currentYear = new Date().getFullYear();
+  if (year > currentYear) {
+    return { ok: false, code, error: `Элссэн он (${year}) ирээдүйд байна.` };
+  }
+  if (serial === "0000") {
+    return { ok: false, code, error: "Хувийн дугаар 0000 байж болохгүй." };
+  }
+  return {
+    ok: true,
+    code,
+    summary: `${LEVELS[level]} · ${year} онд элссэн · хөтөлбөр ${program} · дугаар ${serial}`
+  };
+}
+
+(async function initSeed() {
+  if (!localStorage.getItem(KEYS.roster)) saveJSON(KEYS.roster, DEFAULT_ROSTER);
+  if (!localStorage.getItem(KEYS.feedbacks)) saveJSON(KEYS.feedbacks, DEFAULT_FEEDBACKS);
+  const students = loadJSON(KEYS.students, {});
+  if (!students["B220910001"]) {
+    students["B220910001"] = {
+      code: "B220910001",
+      name: "Б. Тэмүүлэн",
+      school: "МХТС",
+      pwHash: await sha256Hex("1234")
+    };
+    saveJSON(KEYS.students, students);
+  }
+})();
+
+const authView = document.getElementById("auth-view");
+const studentApp = document.getElementById("student-app");
+const adminApp = document.getElementById("admin-app");
+const staffApp = document.getElementById("staff-app");
+const topSession = document.getElementById("topbar-session");
+const topUserInfo = document.getElementById("topbar-user-info");
+const authNotice = document.getElementById("auth-notice");
+
+function showAuthNotice(type, text) {
+  authNotice.className = `notice ${type}`;
+  authNotice.textContent = text;
+  authNotice.hidden = false;
+}
+
+function hideAuthNotice() {
+  authNotice.hidden = true;
+}
+
+document.querySelectorAll(".tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab-btn").forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
+    document.querySelectorAll(".panel").forEach((p) => {
+      p.hidden = p.id !== btn.dataset.target;
+    });
+    hideAuthNotice();
+    if (btn.id === "tab-admin") refreshAdminForms();
+    if (btn.id === "tab-staff") refreshStaffForms();
+  });
+});
+
+document.querySelectorAll(".toggle-pw").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const inp = document.getElementById(btn.dataset.for);
+    const hidden = inp.type === "password";
+    inp.type = hidden ? "text" : "password";
+    btn.textContent = hidden ? "Нуух" : "Харах";
+  });
+});
+
+function routeBySession() {
+  const session = loadJSON(KEYS.session, null);
+  if (!session) {
+    authView.hidden = false;
+    studentApp.hidden = true;
+    adminApp.hidden = true;
+    staffApp.hidden = true;
+    topSession.hidden = true;
+    return;
+  }
+
+  authView.hidden = true;
+  topSession.hidden = false;
+  topUserInfo.textContent = `${session.roleLabel}: ${session.userLabel}`;
+
+  studentApp.hidden = session.role !== "student";
+  adminApp.hidden = session.role !== "admin";
+  staffApp.hidden = session.role !== "staff";
+
+  if (session.role === "student") renderStudentApp(session);
+  if (session.role === "admin") renderAdminApp();
+  if (session.role === "staff") renderStaffApp(session);
+}
+
+function setSession(obj) {
+  saveJSON(KEYS.session, obj);
+  routeBySession();
+}
+
+document.getElementById("btn-logout").addEventListener("click", () => {
+  localStorage.removeItem(KEYS.session);
+  routeBySession();
+  showToast("Системээс гарлаа.");
+});
+
+// --- STUDENT AUTH ---
+const stuLoginForm = document.getElementById("stu-login-form");
+const stuRegForm = document.getElementById("stu-register-form");
+const stuInfo = document.getElementById("stu-code-info");
+const regCodeInp = document.getElementById("stu-reg-code");
+const regNameInp = document.getElementById("stu-reg-name");
+const loginCodeInp = document.getElementById("stu-login-code");
+
+document.getElementById("stu-mode-login").addEventListener("click", () => {
+  document.getElementById("stu-mode-login").classList.add("active");
+  document.getElementById("stu-mode-register").classList.remove("active");
+  stuLoginForm.hidden = false;
+  stuRegForm.hidden = true;
+  hideAuthNotice();
+});
+
+document.getElementById("stu-mode-register").addEventListener("click", () => {
+  document.getElementById("stu-mode-register").classList.add("active");
+  document.getElementById("stu-mode-login").classList.remove("active");
+  stuRegForm.hidden = false;
+  stuLoginForm.hidden = true;
+  hideAuthNotice();
+});
+
+function previewStudentCode(val) {
+  if (!val.trim()) {
+    stuInfo.hidden = true;
+    return;
+  }
+  const p = parseStudentCode(val);
+  if (!p.ok) {
+    stuInfo.className = "notice err";
+    stuInfo.textContent = p.error;
+    stuInfo.hidden = false;
+    return;
+  }
+  const found = loadJSON(KEYS.roster, DEFAULT_ROSTER).find((r) => r.code === p.code);
+  stuInfo.className = "notice ok";
+  stuInfo.textContent = found
+    ? `${p.summary} · МХТС бүртгэлтэй (${found.name})`
+    : `${p.summary} · Бүртгэлийн жагсаалтад хараахан ороогүй байна.`;
+  stuInfo.hidden = false;
+}
+
+regCodeInp.addEventListener("input", (e) => {
+  e.target.value = e.target.value.toUpperCase();
+  previewStudentCode(e.target.value);
+  const found = loadJSON(KEYS.roster, DEFAULT_ROSTER).find((r) => r.code === e.target.value.trim());
+  if (found && !regNameInp.value.trim()) regNameInp.value = found.name;
+});
+
+loginCodeInp.addEventListener("input", (e) => {
+  e.target.value = e.target.value.toUpperCase();
+});
+
+document.getElementById("sample-chips").addEventListener("click", (e) => {
+  const chip = e.target.closest(".chip");
+  if (!chip) return;
+  loginCodeInp.value = chip.dataset.code;
+  regCodeInp.value = chip.dataset.code;
+  previewStudentCode(chip.dataset.code);
+});
+
+stuLoginForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  hideAuthNotice();
+  const p = parseStudentCode(loginCodeInp.value);
+  if (!p.ok) return showAuthNotice("err", p.error);
+  const acc = loadJSON(KEYS.students, {})[p.code];
+  if (!acc) return showAuthNotice("err", "Бүртгэл олдсонгүй. Эхлээд «Бүртгүүлэх» хэсгээр бүртгүүлнэ үү.");
+  if ((await sha256Hex(document.getElementById("stu-login-pw").value)) !== acc.pwHash) {
+    return showAuthNotice("err", "Код эсвэл нууц үг буруу байна.");
+  }
+  setSession({
+    role: "student",
+    code: acc.code,
+    name: acc.name,
+    roleLabel: "Оюутан (МХТС)",
+    userLabel: `${acc.name} · ${acc.code}`
+  });
+  showToast(`Тавтай морил, ${acc.name}`);
+});
+
+stuRegForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  hideAuthNotice();
+  const p = parseStudentCode(regCodeInp.value);
+  if (!p.ok) return showAuthNotice("err", p.error);
+  const name = regNameInp.value.trim();
+  const pw = document.getElementById("stu-reg-pw").value;
+  if (name.length < 2) return showAuthNotice("err", "Нэрээ зөв оруулна уу.");
+  if (pw.length < 6) return showAuthNotice("err", "Нууц үг 6+ тэмдэгт байх ёстой.");
+
+  const rosterEntry = loadJSON(KEYS.roster, DEFAULT_ROSTER).find((r) => r.code === p.code);
+  if (!rosterEntry) return showAuthNotice("err", "Энэ код МХТС-ийн бүртгэлд олдсонгүй. Админаар код нэмүүлнэ үү.");
+
+  const students = loadJSON(KEYS.students, {});
+  if (students[p.code]) return showAuthNotice("err", "Энэ код аль хэдийн бүртгэгдсэн байна.");
+
+  students[p.code] = { code: p.code, name, school: "МХТС", pwHash: await sha256Hex(pw) };
+  saveJSON(KEYS.students, students);
+  setSession({
+    role: "student",
+    code: p.code,
+    name,
+    roleLabel: "Оюутан (МХТС)",
+    userLabel: `${name} · ${p.code}`
+  });
+  showToast("Бүртгэл амжилттай!");
+});
+
+// --- ADMIN AUTH ---
+const adminSetupForm = document.getElementById("admin-setup-form");
+const adminLoginForm = document.getElementById("admin-login-form");
+const adminPwForm = document.getElementById("admin-pw-form");
+
+function refreshAdminForms() {
+  const admin = loadJSON(KEYS.admin, null);
+  const exists = Boolean(admin && admin.name && admin.pwHash);
+  adminSetupForm.hidden = exists;
+  adminLoginForm.hidden = !exists;
+  if (!exists) adminPwForm.hidden = true;
+}
+refreshAdminForms();
+
+adminSetupForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  hideAuthNotice();
+  const name = document.getElementById("admin-setup-name").value.trim();
+  const pw = document.getElementById("admin-setup-pw").value;
+  const pw2 = document.getElementById("admin-setup-pw2").value;
+  if (name.length < 2) return showAuthNotice("err", "Админы нэр богино байна.");
+  if (pw.length < 6) return showAuthNotice("err", "Нууц үг 6+ тэмдэгт байх ёстой.");
+  if (pw !== pw2) return showAuthNotice("err", "Давтан нууц үг таарахгүй байна.");
+
+  const obj = { name, pwHash: await sha256Hex(pw) };
+  saveJSON(KEYS.admin, obj);
+  refreshAdminForms();
+  setSession({ role: "admin", name: obj.name, roleLabel: "Админ (МХТС)", userLabel: obj.name });
+  showToast("Админ эрх үүсгэгдлээ.");
+});
+
+adminLoginForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  hideAuthNotice();
+  const admin = loadJSON(KEYS.admin, null);
+  if (!admin) return refreshAdminForms();
+  const name = document.getElementById("admin-login-name").value.trim();
+  const pwHash = await sha256Hex(document.getElementById("admin-login-pw").value);
+  if (name !== admin.name || pwHash !== admin.pwHash) {
+    return showAuthNotice("err", "Админы нэр эсвэл нууц үг буруу.");
+  }
+  setSession({ role: "admin", name: admin.name, roleLabel: "Админ (МХТС)", userLabel: admin.name });
+  showToast("Админаар нэвтэрлээ.");
+});
+
+document.getElementById("btn-toggle-admin-pw").addEventListener("click", () => {
+  hideAuthNotice();
+  adminPwForm.hidden = !adminPwForm.hidden;
+});
+
+adminPwForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  hideAuthNotice();
+  const admin = loadJSON(KEYS.admin, null);
+  if (!admin) return;
+  if ((await sha256Hex(document.getElementById("admin-old-pw").value)) !== admin.pwHash) {
+    return showAuthNotice("err", "Одоогийн нууц үг буруу.");
+  }
+  const n1 = document.getElementById("admin-new-pw").value;
+  const n2 = document.getElementById("admin-new-pw2").value;
+  if (n1.length < 6) return showAuthNotice("err", "Шинэ нууц үг 6+ тэмдэгт байх ёстой.");
+  if (n1 !== n2) return showAuthNotice("err", "Шинэ нууц үг таарахгүй байна.");
+  admin.pwHash = await sha256Hex(n1);
+  saveJSON(KEYS.admin, admin);
+  adminPwForm.reset();
+  adminPwForm.hidden = true;
+  showAuthNotice("ok", "Админы нууц үг шинэчлэгдлээ.");
+});
+
+// --- STAFF / TEACHER AUTH ---
+const staffCreateForm = document.getElementById("staff-create-form");
+const staffLoginForm = document.getElementById("staff-login-form");
+const staffPwForm = document.getElementById("staff-pw-form");
+const btnBackStaff = document.getElementById("btn-back-staff-login");
+
+function refreshStaffForms(forceCreate = false) {
+  const list = loadJSON(KEYS.staff, {});
+  const hasAny = Object.keys(list).length > 0;
+  const showCreate = forceCreate || !hasAny;
+  staffCreateForm.hidden = !showCreate;
+  staffLoginForm.hidden = showCreate;
+  btnBackStaff.hidden = !hasAny;
+  if (showCreate) staffPwForm.hidden = true;
+}
+refreshStaffForms();
+
+["staff-create-code", "staff-login-code", "staff-pw-code"].forEach((id) => {
+  document.getElementById(id).addEventListener("input", (e) => {
+    e.target.value = e.target.value.toUpperCase();
+  });
+});
+
+document.getElementById("btn-show-staff-create").addEventListener("click", () => {
+  hideAuthNotice();
+  refreshStaffForms(true);
+});
+
+btnBackStaff.addEventListener("click", () => {
+  hideAuthNotice();
+  refreshStaffForms(false);
+});
+
+staffCreateForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  hideAuthNotice();
+  const code = normalizeCode(document.getElementById("staff-create-code").value);
+  const name = document.getElementById("staff-create-name").value.trim();
+  const pw = document.getElementById("staff-create-pw").value;
+  const pw2 = document.getElementById("staff-create-pw2").value;
+
+  if (!/^[A-Z0-9_-]{3,20}$/.test(code)) {
+    return showAuthNotice("err", "Код 3-20 тэмдэгт (ж-нь: TCH-101) байх ёстой.");
+  }
+  if (name.length < 2) return showAuthNotice("err", "Багшийн нэр эсвэл албаа оруулна уу.");
+  if (pw.length < 6) return showAuthNotice("err", "Нууц үг 6+ тэмдэгт байх ёстой.");
+  if (pw !== pw2) return showAuthNotice("err", "Давтан нууц үг таарахгүй.");
+
+  const list = loadJSON(KEYS.staff, {});
+  if (list[code]) return showAuthNotice("err", `"${code}" код аль хэдийн үүссэн байна.`);
+
+  list[code] = { code, name, pwHash: await sha256Hex(pw) };
+  saveJSON(KEYS.staff, list);
+  staffCreateForm.reset();
+  refreshStaffForms(false);
+  setSession({
+    role: "staff",
+    code,
+    name,
+    roleLabel: "Алба / Багш (МХТС)",
+    userLabel: `${name} · ${code}`
+  });
+  showToast(`"${code}" кодоор нэвтэрлээ.`);
+});
+
+staffLoginForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  hideAuthNotice();
+  const code = normalizeCode(document.getElementById("staff-login-code").value);
+  const acc = loadJSON(KEYS.staff, {})[code];
+  if (!acc) return showAuthNotice("err", `"${code}" код олдсонгүй. Эхлээд код үүсгэнэ үү.`);
+  if ((await sha256Hex(document.getElementById("staff-login-pw").value)) !== acc.pwHash) {
+    return showAuthNotice("err", "Код эсвэл нууц үг буруу байна.");
+  }
+  setSession({
+    role: "staff",
+    code: acc.code,
+    name: acc.name,
+    roleLabel: "Алба / Багш (МХТС)",
+    userLabel: `${acc.name} · ${acc.code}`
+  });
+  showToast(`Нэвтэрлээ: ${acc.name}`);
+});
+
+document.getElementById("btn-toggle-staff-pw").addEventListener("click", () => {
+  hideAuthNotice();
+  staffPwForm.hidden = !staffPwForm.hidden;
+});
+
+staffPwForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  hideAuthNotice();
+  const code = normalizeCode(document.getElementById("staff-pw-code").value);
+  const list = loadJSON(KEYS.staff, {});
+  const acc = list[code];
+  if (!acc) return showAuthNotice("err", `"${code}" код олдсонгүй.`);
+  if ((await sha256Hex(document.getElementById("staff-old-pw").value)) !== acc.pwHash) {
+    return showAuthNotice("err", "Одоогийн нууц үг буруу.");
+  }
+  const n1 = document.getElementById("staff-new-pw").value;
+  const n2 = document.getElementById("staff-new-pw2").value;
+  if (n1.length < 6) return showAuthNotice("err", "Шинэ нууц үг 6+ тэмдэгт байх ёстой.");
+  if (n1 !== n2) return showAuthNotice("err", "Шинэ нууц үг таарахгүй.");
+  acc.pwHash = await sha256Hex(n1);
+  saveJSON(KEYS.staff, list);
+  staffPwForm.reset();
+  staffPwForm.hidden = true;
+  showAuthNotice("ok", `"${code}" кодын нууц үг солигдлоо.`);
+});
+
+// --- STUDENT APP ---
+let pendingFilePreview = "";
+let pendingFileName = "";
+
+document.getElementById("fb-file").addEventListener("change", (e) => {
+  const file = e.target.files && e.target.files[0];
+  const img = document.getElementById("fb-img-preview");
+  if (!file) {
+    pendingFileName = "";
+    pendingFilePreview = "";
+    img.hidden = true;
+    return;
+  }
+  pendingFileName = file.name;
+  if (file.type.startsWith("image/")) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      pendingFilePreview = String(reader.result || "");
+      img.src = pendingFilePreview;
+      img.hidden = false;
+    };
+    reader.readAsDataURL(file);
+  } else {
+    pendingFilePreview = "";
+    img.hidden = true;
+  }
+});
+
+document.getElementById("feedback-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const session = loadJSON(KEYS.session, null);
+  if (!session || session.role !== "student") return;
+
+  const items = loadJSON(KEYS.feedbacks, DEFAULT_FEEDBACKS);
+  const id = "FB-" + String(100 + items.length + 1);
+  items.unshift({
+    id,
+    studentCode: session.code,
+    studentName: session.name,
+    category: document.getElementById("fb-category").value,
+    title: document.getElementById("fb-title").value.trim(),
+    body: document.getElementById("fb-body").value.trim(),
+    urgent: document.getElementById("fb-urgent").checked,
+    anonymous: document.getElementById("fb-anon").checked,
+    fileName: pendingFileName,
+    filePreview: pendingFilePreview,
+    status: "new",
+    adminNote: "",
+    assignedCode: "",
+    assignedLabel: "",
+    officialReply: "",
+    history: [`${nowTime()} — Оюутан илгээв`]
+  });
+  saveJSON(KEYS.feedbacks, items);
+  e.target.reset();
+  pendingFileName = "";
+  pendingFilePreview = "";
+  document.getElementById("fb-img-preview").hidden = true;
+  showToast(`Санал бүртгэгдлээ (${id}).`);
+  renderStudentApp(session);
+});
+
+document.getElementById("stu-filter-status").addEventListener("change", () => {
+  const session = loadJSON(KEYS.session, null);
+  if (session && session.role === "student") renderStudentApp(session);
+});
+
+function renderSteps(status) {
+  const cur = (STATUS_META[status] || STATUS_META.new).step;
+  const names = ["1. Илгээсэн", "2. Хянасан", "3. Шилжүүлсэн", "4. Шийдвэрлэсэн"];
+  return `<div class="steps">${names.map((n, i) => `<div class="step ${i + 1 <= cur ? "done" : ""}">${n}</div>`).join("")}</div>`;
+}
+
+function renderStudentApp(session) {
+  document.getElementById("stu-profile-name").textContent = session.name;
+  document.getElementById("stu-profile-meta").textContent = `Код: ${session.code} · МХТС`;
+
+  const mine = loadJSON(KEYS.feedbacks, DEFAULT_FEEDBACKS).filter((x) => x.studentCode === session.code);
+  document.getElementById("stu-stat-total").textContent = String(mine.length);
+  document.getElementById("stu-stat-resolved").textContent = String(mine.filter((x) => x.status === "resolved").length);
+  document.getElementById("stu-stat-active").textContent = String(mine.filter((x) => x.status !== "resolved").length);
+
+  const filter = document.getElementById("stu-filter-status").value;
+  const list = filter === "all" ? mine : mine.filter((x) => x.status === filter);
+  const container = document.getElementById("student-tickets-list");
+  container.innerHTML = "";
+
+  if (!list.length) {
+    container.innerHTML = `<p class="stat-lbl">Санал олдсонгүй.</p>`;
+    return;
+  }
+
+  list.forEach((fb) => {
+    const st = STATUS_META[fb.status] || STATUS_META.new;
+    const card = document.createElement("div");
+    card.className = `ticket ${fb.urgent ? "urgent" : ""}`;
+    card.innerHTML = `
+      <div class="ticket-top">
+        <div><strong>${fb.id}</strong> · <span>${fb.category}</span> ${fb.urgent ? `<span class="badge st-new">Яаралтай</span>` : ""}</div>
+        <span class="badge ${st.cls}">${st.label}</span>
+      </div>
+      <div style="font-weight:700;margin-bottom:4px;">${fb.title}</div>
+      <p style="margin:0 0 8px;">${fb.body}</p>
+      ${fb.fileName ? `<div class="stat-lbl">Хавсралт: ${fb.fileName}</div>` : ""}
+      ${fb.filePreview ? `<img src="${fb.filePreview}" class="attach-preview" alt="Хавсралт" />` : ""}
+      ${fb.assignedLabel ? `<div class="stat-lbl" style="margin-top:6px;">Хариуцагч: ${fb.assignedLabel}</div>` : ""}
+      ${fb.officialReply ? `<div class="notice ok" style="margin-top:8px;margin-bottom:0;"><strong>Албан ёсны хариу:</strong> ${fb.officialReply}</div>` : ""}
+      ${renderSteps(fb.status)}
+    `;
+    container.appendChild(card);
+  });
+}
+
+// --- ADMIN APP ---
+["adm-filter-status", "adm-filter-cat", "adm-filter-urgent"].forEach((id) => {
+  document.getElementById(id).addEventListener("change", renderAdminApp);
+});
+
+document.getElementById("add-roster-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const p = parseStudentCode(document.getElementById("roster-code").value);
+  if (!p.ok) return showToast(p.error);
+  const name = document.getElementById("roster-name").value.trim();
+  if (name.length < 2) return showToast("Нэрээ зөв оруулна уу.");
+
+  const roster = loadJSON(KEYS.roster, DEFAULT_ROSTER);
+  if (roster.some((r) => r.code === p.code)) return showToast("Энэ код бүртгэлд аль хэдийн байна.");
+  roster.unshift({ code: p.code, name, school: "МХТС" });
+  saveJSON(KEYS.roster, roster);
+  e.target.reset();
+  showToast(`${p.code} код МХТС бүртгэлд нэмэгдлээ.`);
+  renderAdminApp();
+});
+
+function renderAdminApp() {
+  const items = loadJSON(KEYS.feedbacks, DEFAULT_FEEDBACKS);
+  document.getElementById("adm-st-all").textContent = String(items.length);
+  document.getElementById("adm-st-new").textContent = String(items.filter((x) => x.status === "new").length);
+  document.getElementById("adm-st-routed").textContent = String(items.filter((x) => x.status === "routed").length);
+  document.getElementById("adm-st-resolved").textContent = String(items.filter((x) => x.status === "resolved").length);
+
+  const fSt = document.getElementById("adm-filter-status").value;
+  const fCat = document.getElementById("adm-filter-cat").value;
+  const fUrg = document.getElementById("adm-filter-urgent").value;
+
+  const filtered = items.filter(
+    (x) =>
+      (fSt === "all" || x.status === fSt) &&
+      (fCat === "all" || x.category === fCat) &&
+      (fUrg !== "urgent" || x.urgent)
+  );
+
+  const staffList = Object.values(loadJSON(KEYS.staff, {}));
+  const listEl = document.getElementById("admin-tickets-list");
+  listEl.innerHTML = "";
+
+  filtered.forEach((fb) => {
+    const st = STATUS_META[fb.status] || STATUS_META.new;
+    const senderText = fb.anonymous ? "Нэрээ нууцалсан оюутан" : `${fb.studentName} (${fb.studentCode})`;
+    const wrap = document.createElement("div");
+    wrap.className = `ticket ${fb.urgent ? "urgent" : ""}`;
+    wrap.innerHTML = `
+      <div class="ticket-top">
+        <div><strong>${fb.id}</strong> · ${senderText}</div>
+        <span class="badge ${st.cls}">${st.label}</span>
+      </div>
+      <div style="font-weight:700;">${fb.title}</div>
+      <p style="margin:6px 0 10px;">${fb.body}</p>
+      <div class="field">
+        <label>Хариуцсан алба / Багшийн код</label>
+        <input type="text" class="inp-assign-code" value="${fb.assignedCode || ""}" placeholder="Ж-нь: TCH-101 ${staffList.length ? `(${staffList.map((s) => s.code).join(", ")})` : ""}" />
+      </div>
+      <div class="field">
+        <label>Админы заавар / тэмдэглэл</label>
+        <input type="text" class="inp-admin-note" value="${fb.adminNote || ""}" placeholder="Шилжүүлэх заавар бичих..." />
+      </div>
+      <button type="button" class="btn-primary btn-route">Хариуцсан алба/хүн рүү илгээх</button>
+      ${fb.officialReply ? `<div class="notice ok" style="margin-top:8px;margin-bottom:0;"><strong>Хариу:</strong> ${fb.officialReply}</div>` : ""}
+    `;
+
+    wrap.querySelector(".btn-route").addEventListener("click", () => {
+      const code = normalizeCode(wrap.querySelector(".inp-assign-code").value);
+      const note = wrap.querySelector(".inp-admin-note").value.trim();
+      if (!code) return showToast("Хариуцсан алба/багшийн кодыг оруулна уу.");
+
+      const all = loadJSON(KEYS.feedbacks, DEFAULT_FEEDBACKS);
+      const target = all.find((x) => x.id === fb.id);
+      if (!target) return;
+
+      const staffAcc = loadJSON(KEYS.staff, {})[code];
+      target.assignedCode = code;
+      target.assignedLabel = staffAcc ? `${staffAcc.name} (${code})` : code;
+      target.adminNote = note;
+      target.status = "routed";
+      target.history = [...(target.history || []), `${nowTime()} — ${code} рүү шилжүүлэв`];
+      saveJSON(KEYS.feedbacks, all);
+      showToast(`${fb.id} санал ${code} руу шилжлээ.`);
+      renderAdminApp();
+    });
+
+    listEl.appendChild(wrap);
+  });
+
+  const tbody = document.getElementById("roster-tbody");
+  tbody.innerHTML = "";
+  loadJSON(KEYS.roster, DEFAULT_ROSTER).forEach((r) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${r.code}</td><td>${r.name}</td><td>${r.school || "МХТС"}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+// --- STAFF APP ---
+function renderStaffApp(session) {
+  document.getElementById("staff-current-desc").textContent = `Нэвтэрсэн код: ${session.code} · ${session.name}`;
+  const mine = loadJSON(KEYS.feedbacks, DEFAULT_FEEDBACKS).filter(
+    (x) => normalizeCode(x.assignedCode) === normalizeCode(session.code)
+  );
+  const box = document.getElementById("staff-tickets-list");
+  box.innerHTML = "";
+
+  if (!mine.length) {
+    box.innerHTML = `<p class="stat-lbl">"${session.code}" код дээр шилжүүлсэн санал одоогоор алга.</p>`;
+    return;
+  }
+
+  mine.forEach((fb) => {
+    const st = STATUS_META[fb.status] || STATUS_META.routed;
+    const sender = fb.anonymous ? "Нэрээ нууцалсан" : `${fb.studentName} (${fb.studentCode})`;
+    const div = document.createElement("div");
+    div.className = `ticket ${fb.urgent ? "urgent" : ""}`;
+    div.innerHTML = `
+      <div class="ticket-top">
+        <div><strong>${fb.id}</strong> · Оюутан: ${sender}</div>
+        <span class="badge ${st.cls}">${st.label}</span>
+      </div>
+      <div style="font-weight:700;">${fb.title}</div>
+      <p style="margin:6px 0;">${fb.body}</p>
+      ${fb.adminNote ? `<div class="hint-box"><strong>Админы заавар:</strong> ${fb.adminNote}</div>` : ""}
+      <div class="field">
+        <label>Албан ёсны хариу</label>
+        <textarea class="inp-staff-reply" placeholder="Оюутанд очих хариуг бичнэ үү...">${fb.officialReply || ""}</textarea>
+      </div>
+      <button type="button" class="btn-primary btn-resolve">Шийдвэрлэсэн болгох</button>
+    `;
+
+    div.querySelector(".btn-resolve").addEventListener("click", () => {
+      const reply = div.querySelector(".inp-staff-reply").value.trim();
+      if (!reply) return showToast("Хариугаа бичнэ үү.");
+      const all = loadJSON(KEYS.feedbacks, DEFAULT_FEEDBACKS);
+      const target = all.find((x) => x.id === fb.id);
+      if (!target) return;
+      target.officialReply = reply;
+      target.status = "resolved";
+      target.history = [...(target.history || []), `${nowTime()} — ${session.code} хариу өгч шийдвэрлэв`];
+      saveJSON(KEYS.feedbacks, all);
+      showToast(`${fb.id} шийдвэрлэгдлээ.`);
+      renderStaffApp(session);
+    });
+
+    box.appendChild(div);
+  });
+}
+
+routeBySession();

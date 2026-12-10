@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ШУТИС · МХТС — Санал хүсэлтийн систем</title>
+  <link rel="icon" href="data:," />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Serif:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span>ШУТИС · МХТС · Санал хүсэлт</span>
+      <span class="brand-pill">Мэдээлэл, Холбооны Технологийн Сургууль</span>
+    </div>
+    <div id="topbar-session" class="session-bar" hidden>
+      <span id="topbar-user-info"></span>
+      <button type="button" class="btn-logout" id="btn-logout">Гарах</button>
+    </div>
+  </header>
+
+  <div class="toast-wrap" id="toast-wrap" aria-live="polite"></div>
+
+  <!-- НЭВТРЭХ / БҮРТГҮҮЛЭХ ДЭЛГЭЦ -->
+  <main id="auth-view" class="container">
+    <section class="auth-wrap">
+      <div class="auth-head">
+        <span class="brand-pill">ШУТИС · МХТС</span>
+        <h1>Системд нэвтрэх</h1>
+        <p>Оюутан, Админ болон Хариуцсан алба/Багш өөрийн эрхээр нэвтэрнэ.</p>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Нэвтрэх төрөл">
+        <button class="tab-btn" role="tab" id="tab-student" aria-selected="true" data-target="panel-student">Оюутан</button>
+        <button class="tab-btn" role="tab" id="tab-admin" aria-selected="false" data-target="panel-admin">Админ нэвтрэх</button>
+        <button class="tab-btn" role="tab" id="tab-staff" aria-selected="false" data-target="panel-staff">Алба/Багш</button>
+      </div>
+
+      <div class="auth-body">
+        <div id="auth-notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+        <!-- 1. ОЮУТАН -->
+        <div class="panel" id="panel-student" role="tabpanel" aria-labelledby="tab-student">
+          <div class="sub-switch">
+            <button type="button" class="sub-btn active" id="stu-mode-login">Нэвтрэх</button>
+            <button type="button" class="sub-btn" id="stu-mode-register">Бүртгүүлэх</button>
+          </div>
+
+          <div class="hint-box">
+            Оюутны код: <strong>1 үсэг (B, M, D, K, C) + 9 тоо</strong> (ж-нь: <code>B252270182</code>). Туршилтын код:
+            <div class="chips" id="sample-chips">
+              <button type="button" class="chip" data-code="B252270182">B252270182</button>
+              <button type="button" class="chip" data-code="B220910001">B220910001</button>
+              <button type="button" class="chip" data-code="B230920045">B230920045</button>
+            </div>
+          </div>
+
+          <div id="stu-code-info" class="notice ok" hidden></div>
+
+          <form id="stu-login-form">
+            <div class="field">
+              <label for="stu-login-code">Оюутны код</label>
+              <input id="stu-login-code" type="text" maxlength="10" placeholder="B252270182" required />
+            </div>
+            <div class="field">
+              <label for="stu-login-pw">Нууц үг</label>
+              <div class="input-wrap">
+                <input id="stu-login-pw" type="password" placeholder="Нууц үг" required />
+                <button type="button" class="toggle-pw" data-for="stu-login-pw">Харах</button>
+              </div>
+            </div>
+            <button type="submit" class="btn-primary">Оюутнаар нэвтрэх</button>
+          </form>
+
+          <form id="stu-register-form" hidden>
+            <div class="field">
+              <label for="stu-reg-code">Оюутны код (МХТС)</label>
+              <input id="stu-reg-code" type="text" maxlength="10" placeholder="B252270182" required />
+            </div>
+            <div class="field">
+              <label for="stu-reg-name">Овог, нэр</label>
+              <input id="stu-reg-name" type="text" placeholder="Жишээ: Б. Тэмүүлэн" required />
+            </div>
+            <div class="field">
+              <label for="stu-reg-pw">Нууц үг (6+ тэмдэгт)</label>
+              <div class="input-wrap">
+                <input id="stu-reg-pw" type="password" minlength="6" placeholder="Хамгийн багадаа 6 тэмдэгт" required />
+                <button type="button" class="toggle-pw" data-for="stu-reg-pw">Харах</button>
+              </div>
+            </div>
+            <button type="submit" class="btn-primary">Бүртгүүлэх ба нэвтрэх</button>
+          </form>
+        </div>
+
+        <!-- 2. АДМИН НЭВТРЭХ -->
+        <div class="panel" id="panel-admin" role="tabpanel" aria-labelledby="tab-admin" hidden>
+          <form id="admin-setup-form" hidden>
+            <div class="hint-box">
+              <strong>Анхны админ үүсгэх:</strong> Өөрийн нэр, нууц үг (6+ тэмдэгт) үүсгэнэ үү. Нууц үг SHA-256 хэшээр хадгалагдана.
+            </div>
+            <div class="field">
+              <label for="admin-setup-name">Админы нэр</label>
+              <input id="admin-setup-name" type="text" placeholder="МХТС Админ" required />
+            </div>
+            <div class="field">
+              <label for="admin-setup-pw">Шинэ нууц үг</label>
+              <div class="input-wrap">
+                <input id="admin-setup-pw" type="password" minlength="6" required />
+                <button type="button" class="toggle-pw" data-for="admin-setup-pw">Харах</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="admin-setup-pw2">Нууц үг давтах</label>
+              <input id="admin-setup-pw2" type="password" minlength="6" required />
+            </div>
+            <button type="submit" class="btn-primary">Админ эрх үүсгэх</button>
+          </form>
+
+          <form id="admin-login-form">
+            <div class="field">
+              <label for="admin-login-name">Админы нэр</label>
+              <input id="admin-login-name" type="text" required />
+            </div>
+            <div class="field">
+              <label for="admin-login-pw">Нууц үг</label>
+              <div class="input-wrap">
+                <input id="admin-login-pw" type="password" required />
+                <button type="button" class="toggle-pw" data-for="admin-login-pw">Харах</button>
+              </div>
+            </div>
+            <button type="submit" class="btn-primary">Админаар нэвтрэх</button>
+            <button type="button" class="btn-secondary" id="btn-toggle-admin-pw">Нууц үг солих</button>
+          </form>
+
+          <form id="admin-pw-form" class="sub-form" hidden>
+            <div class="field">
+              <label for="admin-old-pw">Одоогийн нууц үг</label>
+              <input id="admin-old-pw" type="password" required />
+            </div>
+            <div class="field">
+              <label for="admin-new-pw">Шинэ нууц үг (6+ тэмдэгт)</label>
+              <input id="admin-new-pw" type="password" minlength="6" required />
+            </div>
+            <div class="field">
+              <label for="admin-new-pw2">Шинэ нууц үг давтах</label>
+              <input id="admin-new-pw2" type="password" minlength="6" required />
+            </div>
+            <button type="submit" class="btn-primary">Нууц үг шинэчлэх</button>
+          </form>
+        </div>
+
+        <!-- 3. АЛБА / БАГШ -->
+        <div class="panel" id="panel-staff" role="tabpanel" aria-labelledby="tab-staff" hidden>
+          <form id="staff-create-form" hidden>
+            <div class="hint-box">
+              <strong>Багш / Албаны код үүсгэх:</strong> Өөрийн нэвтрэх код (ж-нь: <code>TCH-101</code>), багш/албаны нэр болон нууц үг (6+ тэмдэгт) үүсгэнэ үү.
+            </div>
+            <div class="field">
+              <label for="staff-create-code">Өөрийн нэвтрэх код</label>
+              <input id="staff-create-code" type="text" maxlength="20" placeholder="TCH-101" required />
+            </div>
+            <div class="field">
+              <label for="staff-create-name">Багшийн нэр эсвэл алба</label>
+              <input id="staff-create-name" type="text" placeholder="Жишээ: Д. Батбаяр / Сургалтын алба" required />
+            </div>
+            <div class="field">
+              <label for="staff-create-pw">Шинэ нууц үг (6+ тэмдэгт)</label>
+              <div class="input-wrap">
+                <input id="staff-create-pw" type="password" minlength="6" required />
+                <button type="button" class="toggle-pw" data-for="staff-create-pw">Харах</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="staff-create-pw2">Нууц үг давтах</label>
+              <input id="staff-create-pw2" type="password" minlength="6" required />
+            </div>
+            <button type="submit" class="btn-primary">Код ба нууц үг үүсгэх</button>
+            <button type="button" class="btn-secondary" id="btn-back-staff-login" hidden>Нэвтрэх хэсэг рүү буцах</button>
+          </form>
+
+          <form id="staff-login-form">
+            <div class="field">
+              <label for="staff-login-code">Багш / Албаны код</label>
+              <input id="staff-login-code" type="text" placeholder="TCH-101" required />
+            </div>
+            <div class="field">
+              <label for="staff-login-pw">Нууц үг</label>
+              <div class="input-wrap">
+                <input id="staff-login-pw" type="password" required />
+                <button type="button" class="toggle-pw" data-for="staff-login-pw">Харах</button>
+              </div>
+            </div>
+            <button type="submit" class="btn-primary">Алба / Багшаар нэвтрэх</button>
+            <button type="button" class="btn-secondary" id="btn-show-staff-create">+ Шинэ багш / албаны код үүсгэх</button>
+            <button type="button" class="btn-secondary" id="btn-toggle-staff-pw">Нууц үг солих</button>
+          </form>
+
+          <form id="staff-pw-form" class="sub-form" hidden>
+            <div class="field">
+              <label for="staff-pw-code">Код</label>
+              <input id="staff-pw-code" type="text" placeholder="TCH-101" required />
+            </div>
+            <div class="field">
+              <label for="staff-old-pw">Одоогийн нууц үг</label>
+              <input id="staff-old-pw" type="password" required />
+            </div>
+            <div class="field">
+              <label for="staff-new-pw">Шинэ нууц үг (6+ тэмдэгт)</label>
+              <input id="staff-new-pw" type="password" minlength="6" required />
+            </div>
+            <div class="field">
+              <label for="staff-new-pw2">Шинэ нууц үг давтах</label>
+              <input id="staff-new-pw2" type="password" minlength="6" required />
+            </div>
+            <button type="submit" class="btn-primary">Нууц үг шинэчлэх</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ОЮУТНЫ ХЭСЭГ -->
+  <section id="student-app" class="container" hidden>
+    <div class="card">
+      <div class="grid-4">
+        <div class="stat-box">
+          <div class="stat-val" id="stu-profile-name">—</div>
+          <div class="stat-lbl" id="stu-profile-meta">Оюутны профайл (МХТС)</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val" id="stu-stat-total">0</div>
+          <div class="stat-lbl">Нийт илгээсэн санал</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val" id="stu-stat-active">0</div>
+          <div class="stat-lbl">Шийдвэрлэгдэж буй</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val" id="stu-stat-resolved">0</div>
+          <div class="stat-lbl">Шийдвэрлэгдсэн</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>Шинэ санал илгээх</h2>
+        <form id="feedback-form">
+          <div class="field">
+            <label for="fb-category">Ангилал</label>
+            <select id="fb-category" required>
+              <option value="Сургалт, хичээлийн хуваарь">Сургалт, хичээлийн хуваарь</option>
+              <option value="Лаборатори, компьютер, Wi-Fi">Лаборатори, компьютер, Wi-Fi</option>
+              <option value="Оюутны үйлчилгээ, тэтгэлэг">Оюутны үйлчилгээ, тэтгэлэг</option>
+              <option value="Орчин, аюулгүй байдал">Орчин, аюулгүй байдал</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="fb-title">Гарчиг</label>
+            <input id="fb-title" type="text" placeholder="Саналын товч гарчиг" required />
+          </div>
+          <div class="field">
+            <label for="fb-body">Дэлгэрэнгүй агуулга</label>
+            <textarea id="fb-body" placeholder="Санал, хүсэлт, асуудлаа тодорхой бичнэ үү..." required></textarea>
+          </div>
+          <div class="field">
+            <label for="fb-file">Хавсралт зураг / файл (заавал биш)</label>
+            <input id="fb-file" type="file" accept="image/*,.pdf,.doc,.docx" />
+            <img id="fb-img-preview" class="attach-preview" alt="Хавсралт зургийн урьдчилан харалт" hidden />
+          </div>
+          <label class="inline-check">
+            <input type="checkbox" id="fb-urgent" />
+            <span>Яаралтай санал</span>
+          </label>
+          <label class="inline-check">
+            <input type="checkbox" id="fb-anon" />
+            <span>Нэрээ нууцлах (Хариуцсан алба/багшид нэр харагдахгүй)</span>
+          </label>
+          <button type="submit" class="btn-primary">Санал илгээх</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Миний саналууд</h2>
+        <div class="field">
+          <label for="stu-filter-status">Төлөвөөр шүүх</label>
+          <select id="stu-filter-status">
+            <option value="all">Бүгд</option>
+            <option value="new">Шинэ</option>
+            <option value="review">Хянасан</option>
+            <option value="routed">Шилжүүлсэн</option>
+            <option value="resolved">Шийдвэрлэсэн</option>
+          </select>
+        </div>
+        <div id="student-tickets-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- АДМИНЫ ХЭСЭГ -->
+  <section id="admin-app" class="container" hidden>
+    <div class="card">
+      <h2>Админы тойм (МХТС)</h2>
+      <div class="grid-4">
+        <div class="stat-box"><div class="stat-val" id="adm-st-all">0</div><div class="stat-lbl">Нийт санал</div></div>
+        <div class="stat-box"><div class="stat-val" id="adm-st-new">0</div><div class="stat-lbl">Шинэ</div></div>
+        <div class="stat-box"><div class="stat-val" id="adm-st-routed">0</div><div class="stat-lbl">Шилжүүлсэн</div></div>
+        <div class="stat-box"><div class="stat-val" id="adm-st-resolved">0</div><div class="stat-lbl">Шийдвэрлэсэн</div></div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>Санал хүлээн авах ба хуваарилах</h2>
+        <div class="grid-3">
+          <div class="field">
+            <label for="adm-filter-status">Төлөв</label>
+            <select id="adm-filter-status">
+              <option value="all">Бүгд</option>
+              <option value="new">Шинэ</option>
+              <option value="review">Хянасан</option>
+              <option value="routed">Шилжүүлсэн</option>
+              <option value="resolved">Шийдвэрлэсэн</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="adm-filter-cat">Ангилал</label>
+            <select id="adm-filter-cat">
+              <option value="all">Бүгд</option>
+              <option value="Сургалт, хичээлийн хуваарь">Сургалт, хичээлийн хуваарь</option>
+              <option value="Лаборатори, компьютер, Wi-Fi">Лаборатори, компьютер, Wi-Fi</option>
+              <option value="Оюутны үйлчилгээ, тэтгэлэг">Оюутны үйлчилгээ, тэтгэлэг</option>
+              <option value="Орчин, аюулгүй байдал">Орчин, аюулгүй байдал</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="adm-filter-urgent">Зэрэглэл</label>
+            <select id="adm-filter-urgent">
+              <option value="all">Бүгд</option>
+              <option value="urgent">Яаралтай</option>
+            </select>
+          </div>
+        </div>
+        <div id="admin-tickets-list"></div>
+      </div>
+
+      <div class="card">
+        <h2>Оюутны код нэмэх &amp; Бүртгэл</h2>
+        <form id="add-roster-form">
+          <div class="field">
+            <label for="roster-code">Оюутны код (1 үсэг + 9 тоо)</label>
+            <input id="roster-code" type="text" maxlength="10" placeholder="B252270182" required />
+          </div>
+          <div class="field">
+            <label for="roster-name">Оюутны нэр</label>
+            <input id="roster-name" type="text" placeholder="Овог, нэр" required />
+          </div>
+          <button type="submit" class="btn-primary">МХТС бүртгэлд нэмэх</button>
+        </form>
+
+        <h3 style="margin-top:20px;">Бүртгэлтэй оюутнууд</h3>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr><th>Код</th><th>Нэр</th><th>Сургууль</th></tr>
+            </thead>
+            <tbody id="roster-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- АЛБА / БАГШИЙН ХЭСЭГ -->
+  <section id="staff-app" class="container" hidden>
+    <div class="card">
+      <h2>Надад шилжүүлсэн саналууд</h2>
+      <p id="staff-current-desc" class="stat-lbl"></p>
+      <div id="staff-tickets-list"></div>
+    </div>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>
