@@ -1,3 +1,21 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
+import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDs6OcX0J9u-KRXYO_cTEIaly7k3ehFje4",
+  authDomain: "shutis-feedback.firebaseapp.com",
+  projectId: "shutis-feedback",
+  storageBucket: "shutis-feedback.firebasestorage.app",
+  messagingSenderId: "985951004244",
+  appId: "1:985951004244:web:7fe534e7954e2ab694efc1"
+};
+const firebaseApp = initializeApp(firebaseConfig);
+const auth = getAuth(firebaseApp);
+const db = getFirestore(firebaseApp);
+let verifiedAdmin = false;
+let firebaseAuthReady = false;
+
 const KEYS = {
   roster: "must_ict_fb_roster_v1",
   students: "must_ict_fb_students_v1",
@@ -184,7 +202,6 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
       p.hidden = p.id !== btn.dataset.target;
     });
     hideAuthNotice();
-    if (btn.id === "tab-admin") refreshAdminForms();
     if (btn.id === "tab-staff") refreshStaffForms();
   });
 });
@@ -200,25 +217,24 @@ document.querySelectorAll(".toggle-pw").forEach((btn) => {
 
 function routeBySession() {
   const session = loadJSON(KEYS.session, null);
-  if (!session) {
+  if (!session || (session.role === "admin" && !verifiedAdmin)) {
     authView.hidden = false;
     studentApp.hidden = true;
     adminApp.hidden = true;
     staffApp.hidden = true;
     topSession.hidden = true;
+    if (session?.role === "admin" && !verifiedAdmin) localStorage.removeItem(KEYS.session);
     return;
   }
 
   authView.hidden = true;
   topSession.hidden = false;
   topUserInfo.textContent = `${session.roleLabel}: ${session.userLabel}`;
-
   studentApp.hidden = session.role !== "student";
   adminApp.hidden = session.role !== "admin";
   staffApp.hidden = session.role !== "staff";
-
   if (session.role === "student") renderStudentApp(session);
-  if (session.role === "admin") renderAdminApp();
+  if (session.role === "admin" && verifiedAdmin) renderAdminApp();
   if (session.role === "staff") renderStaffApp(session);
 }
 
@@ -227,10 +243,52 @@ function setSession(obj) {
   routeBySession();
 }
 
-document.getElementById("btn-logout").addEventListener("click", () => {
+document.getElementById("btn-logout").addEventListener("click", async () => {
+  try {
+    if (auth.currentUser) await signOut(auth);
+  } catch (error) {
+    console.error("Firebase sign-out error:", error);
+  }
+  verifiedAdmin = false;
   localStorage.removeItem(KEYS.session);
   routeBySession();
   showToast("Системээс гарлаа.");
+});
+
+// Firebase хэрэглэгчийг сэргээхдээ админы эрхийг Firestore-оос заавал шалгана.
+onAuthStateChanged(auth, async (user) => {
+  firebaseAuthReady = true;
+  verifiedAdmin = false;
+  if (!user) {
+    const saved = loadJSON(KEYS.session, null);
+    if (saved?.role === "admin") localStorage.removeItem(KEYS.session);
+    routeBySession();
+    return;
+  }
+  try {
+    const adminSnap = await getDoc(doc(db, "admins", user.uid));
+    if (adminSnap.exists() && adminSnap.data().role === "admin") {
+      verifiedAdmin = true;
+      setSession({
+        role: "admin",
+        uid: user.uid,
+        email: user.email || "",
+        roleLabel: "Админ (МХТС)",
+        userLabel: user.email || "Админ"
+      });
+    } else {
+      await signOut(auth);
+      localStorage.removeItem(KEYS.session);
+      routeBySession();
+      showAuthNotice("err", "Таны бүртгэлд админы эрх олгогдоогүй байна.");
+    }
+  } catch (error) {
+    console.error("Admin role verification failed:", error);
+    await signOut(auth);
+    localStorage.removeItem(KEYS.session);
+    routeBySession();
+    showAuthNotice("err", "Админы эрхийг шалгаж чадсангүй. Интернэт болон Firestore Rules-ээ шалгана уу.");
+  }
 });
 
 // --- STUDENT AUTH ---
@@ -344,101 +402,56 @@ stuRegForm.addEventListener("submit", async (e) => {
   showToast("Бүртгэл амжилттай!");
 });
 
-// --- ADMIN AUTH ---
+// --- ADMIN AUTH: Firebase Authentication + Firestore role check ---
 const adminSetupForm = document.getElementById("admin-setup-form");
 const adminLoginForm = document.getElementById("admin-login-form");
 const adminPwForm = document.getElementById("admin-pw-form");
-
-function refreshAdminForms() {
-  const admins = loadJSON(KEYS.admins, []);
-  const exists = Array.isArray(admins) && admins.some((admin) => admin.name && admin.pwHash);
-  adminSetupForm.hidden = exists;
-  adminLoginForm.hidden = !exists;
-  if (!exists) adminPwForm.hidden = true;
-}
-refreshAdminForms();
-
-adminSetupForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  hideAuthNotice();
-  const name = document.getElementById("admin-setup-name").value.trim();
-  const pw = document.getElementById("admin-setup-pw").value;
-  const pw2 = document.getElementById("admin-setup-pw2").value;
-  if (name.length < 2) return showAuthNotice("err", "Админы нэр богино байна.");
-  if (pw.length < 6) return showAuthNotice("err", "Нууц үг 6+ тэмдэгт байх ёстой.");
-  if (pw !== pw2) return showAuthNotice("err", "Давтан нууц үг таарахгүй байна.");
-
-  const obj = { name, pwHash: await sha256Hex(pw) };
-  saveJSON(KEYS.admins, [obj]);
-  saveJSON(KEYS.admin, obj);
-  refreshAdminForms();
-  setSession({ role: "admin", name: obj.name, roleLabel: "Админ (МХТС)", userLabel: obj.name });
-  showToast("Анхны админ эрх үүсгэгдлээ.");
-});
+adminSetupForm.hidden = true;
+adminPwForm.hidden = true;
+document.getElementById("admin-account-management").hidden = false;
 
 adminLoginForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   hideAuthNotice();
-  const admins = loadJSON(KEYS.admins, []);
-  if (!Array.isArray(admins) || admins.length === 0) return refreshAdminForms();
-  const name = document.getElementById("admin-login-name").value.trim();
-  const pwHash = await sha256Hex(document.getElementById("admin-login-pw").value);
-  const admin = admins.find((account) => account.name === name && account.pwHash === pwHash);
-  if (!admin) {
-    return showAuthNotice("err", "Админы нэр эсвэл нууц үг буруу.");
+  const email = document.getElementById("admin-login-name").value.trim();
+  const password = document.getElementById("admin-login-pw").value;
+  const submit = adminLoginForm.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  submit.textContent = "Шалгаж байна...";
+  try {
+    const credential = await signInWithEmailAndPassword(auth, email, password);
+    const user = credential.user;
+    const adminSnap = await getDoc(doc(db, "admins", user.uid));
+    if (!adminSnap.exists() || adminSnap.data().role !== "admin") {
+      await signOut(auth);
+      verifiedAdmin = false;
+      return showAuthNotice("err", "Нэвтрэлт амжилттай боловч энэ хэрэглэгчид админы эрх олгогдоогүй байна.");
+    }
+    verifiedAdmin = true;
+    setSession({
+      role: "admin",
+      uid: user.uid,
+      email: user.email || email,
+      roleLabel: "Админ (МХТС)",
+      userLabel: user.email || email
+    });
+    adminLoginForm.reset();
+    showToast("Админаар амжилттай нэвтэрлээ.");
+  } catch (error) {
+    console.error("Firebase admin login error:", error);
+    const messages = {
+      "auth/invalid-credential": "Имэйл эсвэл нууц үг буруу байна.",
+      "auth/user-not-found": "Ийм имэйлтэй хэрэглэгч олдсонгүй.",
+      "auth/wrong-password": "Нууц үг буруу байна.",
+      "auth/invalid-email": "Имэйл хаягийн формат буруу байна.",
+      "auth/too-many-requests": "Олон удаа буруу оролдсон байна. Түр хүлээгээд дахин оролдоно уу.",
+      "auth/network-request-failed": "Интернэт холболтоо шалгана уу."
+    };
+    showAuthNotice("err", messages[error.code] || "Нэвтрэхэд алдаа гарлаа. Имэйл, нууц үг болон Firebase тохиргоог шалгана уу.");
+  } finally {
+    submit.disabled = false;
+    submit.textContent = "Админаар нэвтрэх";
   }
-  setSession({ role: "admin", name: admin.name, roleLabel: "Админ (МХТС)", userLabel: admin.name });
-  showToast("Админаар нэвтэрлээ.");
-});
-
-document.getElementById("btn-toggle-admin-pw").addEventListener("click", () => {
-  hideAuthNotice();
-  adminPwForm.hidden = !adminPwForm.hidden;
-});
-
-adminPwForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  hideAuthNotice();
-  const admins = loadJSON(KEYS.admins, []);
-  const sessionName = session && session.role === "admin" ? session.name : "";
-  const admin = admins.find((account) => account.name === sessionName);
-  if (!admin) return showAuthNotice("err", "Нэвтэрсэн админ олдсонгүй.");
-  if ((await sha256Hex(document.getElementById("admin-old-pw").value)) !== admin.pwHash) {
-    return showAuthNotice("err", "Одоогийн нууц үг буруу.");
-  }
-  const n1 = document.getElementById("admin-new-pw").value;
-  const n2 = document.getElementById("admin-new-pw2").value;
-  if (n1.length < 6) return showAuthNotice("err", "Шинэ нууц үг 6+ тэмдэгт байх ёстой.");
-  if (n1 !== n2) return showAuthNotice("err", "Шинэ нууц үг таарахгүй байна.");
-  admin.pwHash = await sha256Hex(n1);
-  saveJSON(KEYS.admins, admins);
-  saveJSON(KEYS.admin, admin);
-  adminPwForm.reset();
-  adminPwForm.hidden = true;
-  showAuthNotice("ok", "Админы нууц үг шинэчлэгдлээ.");
-});
-
-document.getElementById("add-admin-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if (!session || session.role !== "admin") return;
-
-  const name = document.getElementById("admin-add-name").value.trim();
-  const pw = document.getElementById("admin-add-pw").value;
-  const pw2 = document.getElementById("admin-add-pw2").value;
-  if (name.length < 2) return showToast("Админы нэр богино байна.");
-  if (pw.length < 6) return showToast("Нууц үг 6+ тэмдэгт байх ёстой.");
-  if (pw !== pw2) return showToast("Давтан нууц үг таарахгүй байна.");
-
-  const admins = loadJSON(KEYS.admins, []);
-  if (admins.some((admin) => admin.name.toLowerCase() === name.toLowerCase())) {
-    return showToast("Ийм админы нэр аль хэдийн бүртгэгдсэн байна.");
-  }
-
-  admins.push({ name, pwHash: await sha256Hex(pw) });
-  saveJSON(KEYS.admins, admins);
-  document.getElementById("add-admin-form").reset();
-  showToast(`${name} админ эрхтэй боллоо.`);
-  renderAdminApp();
 });
 
 // --- STAFF / TEACHER AUTH ---

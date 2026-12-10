@@ -97,32 +97,12 @@
 
         <!-- 2. АДМИН НЭВТРЭХ -->
         <div class="panel" id="panel-admin" role="tabpanel" aria-labelledby="tab-admin" hidden>
-          <form id="admin-setup-form" hidden>
-            <div class="hint-box">
-              <strong>Анхны админ үүсгэх:</strong> Өөрийн нэр, нууц үг (6+ тэмдэгт) үүсгэнэ үү. Нууц үг SHA-256 хэшээр хадгалагдана.
-            </div>
-            <div class="field">
-              <label for="admin-setup-name">Админы нэр</label>
-              <input id="admin-setup-name" type="text" placeholder="МХТС Админ" required />
-            </div>
-            <div class="field">
-              <label for="admin-setup-pw">Шинэ нууц үг</label>
-              <div class="input-wrap">
-                <input id="admin-setup-pw" type="password" minlength="6" required />
-                <button type="button" class="toggle-pw" data-for="admin-setup-pw">Харах</button>
-              </div>
-            </div>
-            <div class="field">
-              <label for="admin-setup-pw2">Нууц үг давтах</label>
-              <input id="admin-setup-pw2" type="password" minlength="6" required />
-            </div>
-            <button type="submit" class="btn-primary">Админ эрх үүсгэх</button>
-          </form>
+          <form id="admin-setup-form" hidden></form>
 
           <form id="admin-login-form">
             <div class="field">
-              <label for="admin-login-name">Админы нэр</label>
-              <input id="admin-login-name" type="text" required />
+              <label for="admin-login-name">Админы имэйл</label>
+              <input id="admin-login-name" type="email" autocomplete="username" placeholder="name@example.com" required />
             </div>
             <div class="field">
               <label for="admin-login-pw">Нууц үг</label>
@@ -132,7 +112,6 @@
               </div>
             </div>
             <button type="submit" class="btn-primary">Админаар нэвтрэх</button>
-            <button type="button" class="btn-secondary" id="btn-toggle-admin-pw">Нууц үг солих</button>
           </form>
 
           <form id="admin-pw-form" class="sub-form" hidden>
@@ -378,25 +357,11 @@
         </div>
       </div>
 
-      <div class="card">
-          <h2>Админ эрх удирдах</h2>
-          <form id="add-admin-form">
-            <div class="field">
-              <label for="admin-add-name">Админы нэр</label>
-              <input id="admin-add-name" type="text" placeholder="Админы нэр" required />
-            </div>
-            <div class="field">
-              <label for="admin-add-pw">Нууц үг (6+ тэмдэгт)</label>
-              <input id="admin-add-pw" type="password" minlength="6" required />
-            </div>
-            <div class="field">
-              <label for="admin-add-pw2">Нууц үг давтах</label>
-              <input id="admin-add-pw2" type="password" minlength="6" required />
-            </div>
-            <button type="submit" class="btn-primary">Админ эрх олгох</button>
-          </form>
-          <h3 style="margin-top:20px;">Зөвшөөрөгдсөн админууд</h3>
-          <div id="admin-account-list"></div>
+      <div class="card" id="admin-account-management">
+          <h2>Админ эрхийн мэдээлэл</h2>
+          <p class="hint-box">Админ хэрэглэгчийг Firebase Authentication болон Firestore дээр эрх бүхий хүн бүртгэнэ. Энэ дэлгэцээс дурын хэрэглэгчид админ эрх олгох боломжгүй.</p>
+          <div id="admin-account-list" hidden></div>
+      </div>
       </div>
     </div>
   </section>
@@ -410,6 +375,6 @@
     </div>
   </section>
 
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>
