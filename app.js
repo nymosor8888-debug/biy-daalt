@@ -2,6 +2,7 @@ const KEYS = {
   roster: "must_ict_fb_roster_v1",
   students: "must_ict_fb_students_v1",
   admin: "must_ict_fb_admin_v1",
+  admins: "must_ict_fb_admins_v1",
   staff: "must_ict_fb_staff_v1",
   feedbacks: "must_ict_fb_items_v1",
   session: "must_ict_fb_session_v1"
@@ -48,7 +49,10 @@ const DEFAULT_FEEDBACKS = [
     assignedCode: "NET-01",
     assignedLabel: "Сүлжээний алба (NET-01)",
     officialReply: "",
-    history: ["10:15 — Оюутан илгээв", "10:40 — Админ хянаж NET-01 руу шилжүүлэв"]
+    history: ["10:15 — Оюутан илгээв", "10:40 — Админ хянаж NET-01 руу шилжүүлэв"],
+    supportIds: [],
+    opposeIds: [],
+    resolutionReason: ""
   },
   {
     id: "FB-102",
@@ -66,7 +70,10 @@ const DEFAULT_FEEDBACKS = [
     assignedCode: "TCH-101",
     assignedLabel: "Сургалтын алба (TCH-101)",
     officialReply: "Дадлагын дэд бүлгийн хуваарийг шинэчилж, оюутны системд тусгалаа.",
-    history: ["09:00 — Оюутан илгээв", "09:30 — TCH-101 руу шилжүүлэв", "11:20 — Шийдвэрлэгдсэн"]
+    history: ["09:00 — Оюутан илгээв", "09:30 — TCH-101 руу шилжүүлэв", "11:20 — Шийдвэрлэгдсэн"],
+    supportIds: [],
+    opposeIds: [],
+    resolutionReason: "Дадлагын хуваарь давхцсан тул дэд бүлгийн цагийг өөрчилсөн."
   }
 ];
 
@@ -136,6 +143,10 @@ function parseStudentCode(rawCode) {
 (async function initSeed() {
   if (!localStorage.getItem(KEYS.roster)) saveJSON(KEYS.roster, DEFAULT_ROSTER);
   if (!localStorage.getItem(KEYS.feedbacks)) saveJSON(KEYS.feedbacks, DEFAULT_FEEDBACKS);
+  const legacyAdmin = loadJSON(KEYS.admin, null);
+  if (legacyAdmin && !localStorage.getItem(KEYS.admins)) {
+    saveJSON(KEYS.admins, [legacyAdmin]);
+  }
   const students = loadJSON(KEYS.students, {});
   if (!students["B220910001"]) {
     students["B220910001"] = {
@@ -339,8 +350,8 @@ const adminLoginForm = document.getElementById("admin-login-form");
 const adminPwForm = document.getElementById("admin-pw-form");
 
 function refreshAdminForms() {
-  const admin = loadJSON(KEYS.admin, null);
-  const exists = Boolean(admin && admin.name && admin.pwHash);
+  const admins = loadJSON(KEYS.admins, []);
+  const exists = Array.isArray(admins) && admins.some((admin) => admin.name && admin.pwHash);
   adminSetupForm.hidden = exists;
   adminLoginForm.hidden = !exists;
   if (!exists) adminPwForm.hidden = true;
@@ -358,20 +369,22 @@ adminSetupForm.addEventListener("submit", async (e) => {
   if (pw !== pw2) return showAuthNotice("err", "Давтан нууц үг таарахгүй байна.");
 
   const obj = { name, pwHash: await sha256Hex(pw) };
+  saveJSON(KEYS.admins, [obj]);
   saveJSON(KEYS.admin, obj);
   refreshAdminForms();
   setSession({ role: "admin", name: obj.name, roleLabel: "Админ (МХТС)", userLabel: obj.name });
-  showToast("Админ эрх үүсгэгдлээ.");
+  showToast("Анхны админ эрх үүсгэгдлээ.");
 });
 
 adminLoginForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   hideAuthNotice();
-  const admin = loadJSON(KEYS.admin, null);
-  if (!admin) return refreshAdminForms();
+  const admins = loadJSON(KEYS.admins, []);
+  if (!Array.isArray(admins) || admins.length === 0) return refreshAdminForms();
   const name = document.getElementById("admin-login-name").value.trim();
   const pwHash = await sha256Hex(document.getElementById("admin-login-pw").value);
-  if (name !== admin.name || pwHash !== admin.pwHash) {
+  const admin = admins.find((account) => account.name === name && account.pwHash === pwHash);
+  if (!admin) {
     return showAuthNotice("err", "Админы нэр эсвэл нууц үг буруу.");
   }
   setSession({ role: "admin", name: admin.name, roleLabel: "Админ (МХТС)", userLabel: admin.name });
@@ -386,8 +399,10 @@ document.getElementById("btn-toggle-admin-pw").addEventListener("click", () => {
 adminPwForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   hideAuthNotice();
-  const admin = loadJSON(KEYS.admin, null);
-  if (!admin) return;
+  const admins = loadJSON(KEYS.admins, []);
+  const sessionName = session && session.role === "admin" ? session.name : "";
+  const admin = admins.find((account) => account.name === sessionName);
+  if (!admin) return showAuthNotice("err", "Нэвтэрсэн админ олдсонгүй.");
   if ((await sha256Hex(document.getElementById("admin-old-pw").value)) !== admin.pwHash) {
     return showAuthNotice("err", "Одоогийн нууц үг буруу.");
   }
@@ -396,10 +411,34 @@ adminPwForm.addEventListener("submit", async (e) => {
   if (n1.length < 6) return showAuthNotice("err", "Шинэ нууц үг 6+ тэмдэгт байх ёстой.");
   if (n1 !== n2) return showAuthNotice("err", "Шинэ нууц үг таарахгүй байна.");
   admin.pwHash = await sha256Hex(n1);
+  saveJSON(KEYS.admins, admins);
   saveJSON(KEYS.admin, admin);
   adminPwForm.reset();
   adminPwForm.hidden = true;
   showAuthNotice("ok", "Админы нууц үг шинэчлэгдлээ.");
+});
+
+document.getElementById("add-admin-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!session || session.role !== "admin") return;
+
+  const name = document.getElementById("admin-add-name").value.trim();
+  const pw = document.getElementById("admin-add-pw").value;
+  const pw2 = document.getElementById("admin-add-pw2").value;
+  if (name.length < 2) return showToast("Админы нэр богино байна.");
+  if (pw.length < 6) return showToast("Нууц үг 6+ тэмдэгт байх ёстой.");
+  if (pw !== pw2) return showToast("Давтан нууц үг таарахгүй байна.");
+
+  const admins = loadJSON(KEYS.admins, []);
+  if (admins.some((admin) => admin.name.toLowerCase() === name.toLowerCase())) {
+    return showToast("Ийм админы нэр аль хэдийн бүртгэгдсэн байна.");
+  }
+
+  admins.push({ name, pwHash: await sha256Hex(pw) });
+  saveJSON(KEYS.admins, admins);
+  document.getElementById("add-admin-form").reset();
+  showToast(`${name} админ эрхтэй боллоо.`);
+  renderAdminApp();
 });
 
 // --- STAFF / TEACHER AUTH ---
@@ -563,6 +602,9 @@ document.getElementById("feedback-form").addEventListener("submit", (e) => {
     assignedCode: "",
     assignedLabel: "",
     officialReply: "",
+    resolutionReason: "",
+    supportIds: [],
+    opposeIds: [],
     history: [`${nowTime()} — Оюутан илгээв`]
   });
   saveJSON(KEYS.feedbacks, items);
@@ -601,26 +643,97 @@ function renderStudentApp(session) {
 
   if (!list.length) {
     container.innerHTML = `<p class="stat-lbl">Санал олдсонгүй.</p>`;
+  } else {
+    list.forEach((fb) => {
+      const st = STATUS_META[fb.status] || STATUS_META.new;
+      const card = document.createElement("div");
+      card.className = `ticket ${fb.urgent ? "urgent" : ""}`;
+      card.innerHTML = `
+        <div class="ticket-top">
+          <div><strong>${fb.id}</strong> · <span>${fb.category}</span> ${fb.urgent ? `<span class="badge st-new">Яаралтай</span>` : ""}</div>
+          <span class="badge ${st.cls}">${st.label}</span>
+        </div>
+        <div style="font-weight:700;margin-bottom:4px;">${fb.title}</div>
+        <p style="margin:0 0 8px;">${fb.body}</p>
+        ${fb.fileName ? `<div class="stat-lbl">Хавсралт: ${fb.fileName}</div>` : ""}
+        ${fb.filePreview ? `<img src="${fb.filePreview}" class="attach-preview" alt="Хавсралт" />` : ""}
+        ${fb.assignedLabel ? `<div class="stat-lbl" style="margin-top:6px;">Хариуцагч: ${fb.assignedLabel}</div>` : ""}
+        ${fb.resolutionReason || fb.officialReply ? `<div class="notice ok" style="margin-top:8px;margin-bottom:0;"><strong>Шийдвэрийн тайлбар:</strong> ${fb.resolutionReason || fb.officialReply}</div>` : ""}
+        ${renderSteps(fb.status)}
+      `;
+      container.appendChild(card);
+    });
+  }
+
+  renderPublicTickets(session);
+}
+
+function renderPublicTickets(session) {
+  const container = document.getElementById("public-tickets-list");
+  const items = loadJSON(KEYS.feedbacks, DEFAULT_FEEDBACKS)
+    .map((fb) => ({
+      ...fb,
+      supportIds: Array.isArray(fb.supportIds) ? fb.supportIds : [],
+      opposeIds: Array.isArray(fb.opposeIds) ? fb.opposeIds : []
+    }))
+    .sort((a, b) => b.supportIds.length - a.supportIds.length);
+
+  container.innerHTML = "";
+  if (!items.length) {
+    container.innerHTML = `<p class="stat-lbl">Одоогоор нийтэд харагдах санал алга.</p>`;
     return;
   }
 
-  list.forEach((fb) => {
+  items.forEach((fb) => {
     const st = STATUS_META[fb.status] || STATUS_META.new;
+    const supported = fb.supportIds.includes(session.code);
+    const opposed = fb.opposeIds.includes(session.code);
     const card = document.createElement("div");
-    card.className = `ticket ${fb.urgent ? "urgent" : ""}`;
+    card.className = `ticket public-ticket ${fb.urgent ? "urgent" : ""}`;
     card.innerHTML = `
       <div class="ticket-top">
         <div><strong>${fb.id}</strong> · <span>${fb.category}</span> ${fb.urgent ? `<span class="badge st-new">Яаралтай</span>` : ""}</div>
         <span class="badge ${st.cls}">${st.label}</span>
       </div>
       <div style="font-weight:700;margin-bottom:4px;">${fb.title}</div>
-      <p style="margin:0 0 8px;">${fb.body}</p>
-      ${fb.fileName ? `<div class="stat-lbl">Хавсралт: ${fb.fileName}</div>` : ""}
-      ${fb.filePreview ? `<img src="${fb.filePreview}" class="attach-preview" alt="Хавсралт" />` : ""}
-      ${fb.assignedLabel ? `<div class="stat-lbl" style="margin-top:6px;">Хариуцагч: ${fb.assignedLabel}</div>` : ""}
-      ${fb.officialReply ? `<div class="notice ok" style="margin-top:8px;margin-bottom:0;"><strong>Албан ёсны хариу:</strong> ${fb.officialReply}</div>` : ""}
-      ${renderSteps(fb.status)}
+      <p style="margin:0 0 10px;">${fb.body}</p>
+      ${fb.resolutionReason || fb.officialReply ? `<div class="notice ok"><strong>Яагаад шийдэгдсэн/хийгдсэн шалтгаан:</strong> ${fb.resolutionReason || fb.officialReply}</div>` : ""}
+      <div class="vote-actions">
+        <button type="button" class="btn-vote btn-support ${supported ? "active" : ""}" data-vote="support">
+          Дэмжих · ${fb.supportIds.length}
+        </button>
+        <button type="button" class="btn-vote btn-oppose ${opposed ? "active" : ""}" data-vote="oppose">
+          Дэмжихгүй · ${fb.opposeIds.length}
+        </button>
+      </div>
     `;
+
+    card.querySelectorAll("[data-vote]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const all = loadJSON(KEYS.feedbacks, DEFAULT_FEEDBACKS);
+        const target = all.find((x) => x.id === fb.id);
+        if (!target) return;
+        target.supportIds = Array.isArray(target.supportIds) ? target.supportIds : [];
+        target.opposeIds = Array.isArray(target.opposeIds) ? target.opposeIds : [];
+        const vote = button.dataset.vote;
+
+        if (vote === "support") {
+          target.opposeIds = target.opposeIds.filter((code) => code !== session.code);
+          target.supportIds = target.supportIds.includes(session.code)
+            ? target.supportIds.filter((code) => code !== session.code)
+            : [...target.supportIds, session.code];
+        } else {
+          target.supportIds = target.supportIds.filter((code) => code !== session.code);
+          target.opposeIds = target.opposeIds.includes(session.code)
+            ? target.opposeIds.filter((code) => code !== session.code)
+            : [...target.opposeIds, session.code];
+        }
+
+        saveJSON(KEYS.feedbacks, all);
+        renderPublicTickets(session);
+      });
+    });
+
     container.appendChild(card);
   });
 }
@@ -722,6 +835,15 @@ function renderAdminApp() {
     tr.innerHTML = `<td>${r.code}</td><td>${r.name}</td><td>${r.school || "МХТС"}</td>`;
     tbody.appendChild(tr);
   });
+
+  const adminList = document.getElementById("admin-account-list");
+  adminList.innerHTML = "";
+  loadJSON(KEYS.admins, []).forEach((admin) => {
+    const row = document.createElement("div");
+    row.className = "hint-box";
+    row.textContent = admin.name;
+    adminList.appendChild(row);
+  });
 }
 
 // --- STAFF APP ---
@@ -755,16 +877,23 @@ function renderStaffApp(session) {
         <label>Албан ёсны хариу</label>
         <textarea class="inp-staff-reply" placeholder="Оюутанд очих хариуг бичнэ үү...">${fb.officialReply || ""}</textarea>
       </div>
+      <div class="field">
+        <label>Шийдвэрийн тайлбар / Яагаад шийдэгдсэн</label>
+        <textarea class="inp-resolution-reason" placeholder="Нийтэд харагдах шалтгаан, тайлбар бичнэ үү...">${fb.resolutionReason || ""}</textarea>
+      </div>
       <button type="button" class="btn-primary btn-resolve">Шийдвэрлэсэн болгох</button>
     `;
 
     div.querySelector(".btn-resolve").addEventListener("click", () => {
       const reply = div.querySelector(".inp-staff-reply").value.trim();
+      const reason = div.querySelector(".inp-resolution-reason").value.trim();
       if (!reply) return showToast("Хариугаа бичнэ үү.");
+      if (!reason) return showToast("Шийдвэрийн тайлбараа бичнэ үү.");
       const all = loadJSON(KEYS.feedbacks, DEFAULT_FEEDBACKS);
       const target = all.find((x) => x.id === fb.id);
       if (!target) return;
       target.officialReply = reply;
+      target.resolutionReason = reason;
       target.status = "resolved";
       target.history = [...(target.history || []), `${nowTime()} — ${session.code} хариу өгч шийдвэрлэв`];
       saveJSON(KEYS.feedbacks, all);

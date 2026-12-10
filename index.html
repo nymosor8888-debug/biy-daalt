@@ -298,6 +298,12 @@
         <div id="student-tickets-list"></div>
       </div>
     </div>
+
+    <div class="card">
+      <h2>Бүх нийтийн саналууд</h2>
+      <p class="stat-lbl">Өөрийн санал оруулах шаардлагагүй; дэмжих, эсэргүүцэх, шийдвэрийн шалтгааныг харах боломжтой.</p>
+      <div id="public-tickets-list"></div>
+    </div>
   </section>
 
   <!-- АДМИНЫ ХЭСЭГ -->
@@ -370,6 +376,27 @@
             <tbody id="roster-tbody"></tbody>
           </table>
         </div>
+      </div>
+
+      <div class="card">
+          <h2>Админ эрх удирдах</h2>
+          <form id="add-admin-form">
+            <div class="field">
+              <label for="admin-add-name">Админы нэр</label>
+              <input id="admin-add-name" type="text" placeholder="Админы нэр" required />
+            </div>
+            <div class="field">
+              <label for="admin-add-pw">Нууц үг (6+ тэмдэгт)</label>
+              <input id="admin-add-pw" type="password" minlength="6" required />
+            </div>
+            <div class="field">
+              <label for="admin-add-pw2">Нууц үг давтах</label>
+              <input id="admin-add-pw2" type="password" minlength="6" required />
+            </div>
+            <button type="submit" class="btn-primary">Админ эрх олгох</button>
+          </form>
+          <h3 style="margin-top:20px;">Зөвшөөрөгдсөн админууд</h3>
+          <div id="admin-account-list"></div>
       </div>
     </div>
   </section>

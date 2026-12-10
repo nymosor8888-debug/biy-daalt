@@ -24,7 +24,9 @@
   --shadow: 0 12px 32px rgba(15, 35, 66, 0.08);
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
@@ -420,6 +422,41 @@ textarea {
 
 .ticket.urgent {
   border-left-color: #dc2626;
+}
+
+.public-ticket {
+  border-left-width: 5px;
+}
+
+.vote-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.btn-vote {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 10px;
+  background: #fff;
+  color: var(--navy);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-support.active {
+  border-color: var(--teal);
+  background: var(--ok-bg);
+  color: var(--ok-tx);
+}
+
+.btn-oppose.active {
+  border-color: #ef4444;
+  background: #fff1f2;
+  color: #991b1b;
 }
 
 .ticket-top {
